@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.3
+ * Version: 1.0.4
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.3');
+define('CT_MAP_VERSION', '1.0.4');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -161,7 +161,7 @@ add_action('save_post_post', function ($post_id) {
 add_action('wp_enqueue_scripts', function () {
     wp_register_style('ct-leaflet-css', CT_MAP_URL . 'assets/leaflet/leaflet.css', array(), '1.9.4');
     wp_register_script('ct-leaflet-js', CT_MAP_URL . 'assets/leaflet/leaflet.js', array(), '1.9.4', true);
-    wp_register_style('ct-map-css', CT_MAP_URL . 'assets/ct-map.css', array(), CT_MAP_VERSION);
+    wp_register_style('ct-map-css', CT_MAP_URL . 'assets/ct-map.css', array('ct-leaflet-css'), CT_MAP_VERSION);
     wp_register_script('ct-map-js', CT_MAP_URL . 'assets/ct-map.js', array('ct-leaflet-js'), CT_MAP_VERSION, true);
 
     if (is_singular()) {

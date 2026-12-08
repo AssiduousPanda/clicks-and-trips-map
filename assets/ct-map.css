@@ -46,6 +46,12 @@
 }
 
 /* Protect Leaflet tiles & controls from WordPress theme global img/div rules */
+.ct-trip-map .leaflet-pane,
+.ct-trip-map .leaflet-tile-container,
+.ct-trip-map .leaflet-layer {
+  position: absolute !important;
+}
+
 .ct-trip-map img,
 .ct-trip-map .leaflet-tile,
 .ct-trip-map .leaflet-tile-pane img {
@@ -55,11 +61,16 @@
   box-shadow: none !important;
   margin: 0 !important;
   padding: 0 !important;
+  mix-blend-mode: normal !important;
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 
 .ct-trip-map .leaflet-tile {
+  position: absolute !important;
   width: 256px !important;
   height: 256px !important;
+  display: block !important;
 }
 
 .ct-photo-bubble {

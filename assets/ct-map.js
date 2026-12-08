@@ -40,10 +40,17 @@
 
     const map = L.map(container, { scrollWheelZoom: false });
     const tileUrl = cfg.tiles || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-    L.tileLayer(tileUrl, {
+    const tileLayer = L.tileLayer(tileUrl, {
       maxZoom: 18,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
+
+    let switchedFallback = false;
+    tileLayer.on('tileerror', function () {
+      if (switchedFallback) return;
+      switchedFallback = true;
+      tileLayer.setUrl('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png');
+    });
 
     const bounds = L.latLngBounds([]);
     const markers = Array.isArray(cfg.markers) ? cfg.markers : [];
