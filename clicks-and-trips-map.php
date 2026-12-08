@@ -1,0 +1,443 @@
+<?php
+/**
+ * Plugin Name: Clicks & Trips Map & Metadata
+ * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
+ * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
+ * Version: 1.0.1
+ * Author: Nathaniel Stott
+ * License: MIT
+ * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+define('CT_MAP_VERSION', '1.0.1');
+define('CT_MAP_URL', plugin_dir_url(__FILE__));
+define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
+
+/**
+ * 1. Allow .gpx uploads in WordPress Media Library for administrators/editors.
+ */
+add_filter('upload_mimes', function ($mimes) {
+    $mimes['gpx'] = 'application/gpx+xml';
+    return $mimes;
+});
+
+add_filter('wp_check_filetype_and_ext', function ($data, $file, $filename, $mimes) {
+    if (strtolower(pathinfo($filename, PATHINFO_EXTENSION)) === 'gpx') {
+        $data['ext']  = 'gpx';
+        $data['type'] = 'application/gpx+xml';
+    }
+    return $data;
+}, 10, 4);
+
+/**
+ * 2. Register REST-exposed post meta fields for Travel Book Studio & manual WP posts.
+ */
+add_action('init', function () {
+    $string_fields = array('ct_country_code', 'ct_location', 'ct_weather', 'ct_altitude');
+    foreach ($string_fields as $key) {
+        register_post_meta('post', $key, array(
+            'show_in_rest'      => true,
+            'single'            => true,
+            'type'              => 'string',
+            'sanitize_callback' => 'sanitize_text_field',
+            'auth_callback'     => function () {
+                return current_user_can('edit_posts');
+            },
+        ));
+    }
+
+    $number_fields = array('ct_lat', 'ct_lng');
+    foreach ($number_fields as $key) {
+        register_post_meta('post', $key, array(
+            'show_in_rest'      => true,
+            'single'            => true,
+            'type'              => 'number',
+            'sanitize_callback' => function ($val) {
+                return ($val === '' || $val === null) ? '' : floatval($val);
+            },
+            'auth_callback'     => function () {
+                return current_user_can('edit_posts');
+            },
+        ));
+    }
+});
+
+/**
+ * 3. Lightweight Post Editor Meta Box for manual / older WordPress posts.
+ */
+add_action('add_meta_boxes', function () {
+    add_meta_box(
+        'ct_trip_location_box',
+        'Clicks & Trips — Location, Flag & Map Pin',
+        'ct_render_location_meta_box',
+        'post',
+        'side',
+        'default'
+    );
+});
+
+function ct_render_location_meta_box($post) {
+    wp_nonce_field('ct_save_location_meta', 'ct_location_nonce');
+    $country  = get_post_meta($post->ID, 'ct_country_code', true);
+    $location = get_post_meta($post->ID, 'ct_location', true);
+    $lat      = get_post_meta($post->ID, 'ct_lat', true);
+    $lng      = get_post_meta($post->ID, 'ct_lng', true);
+    $weather  = get_post_meta($post->ID, 'ct_weather', true);
+    $altitude = get_post_meta($post->ID, 'ct_altitude', true);
+    ?>
+    <p>
+        <label for="ct_country_code"><strong>Country Code (2-letter ISO)</strong></label><br/>
+        <input type="text" id="ct_country_code" name="ct_country_code" value="<?php echo esc_attr($country); ?>" placeholder="e.g. fo, is, np, us" maxlength="2" style="width:100%;text-transform:lowercase"/>
+    </p>
+    <p>
+        <label for="ct_location"><strong>Location Label</strong></label><br/>
+        <input type="text" id="ct_location" name="ct_location" value="<?php echo esc_attr($location); ?>" placeholder="e.g. Faroe Islands, Tórshavn" style="width:100%"/>
+    </p>
+    <p style="display:flex;gap:6px">
+        <span style="flex:1">
+            <label for="ct_lat"><strong>Latitude</strong></label><br/>
+            <input type="text" id="ct_lat" name="ct_lat" value="<?php echo esc_attr($lat); ?>" placeholder="62.0107" style="width:100%"/>
+        </span>
+        <span style="flex:1">
+            <label for="ct_lng"><strong>Longitude</strong></label><br/>
+            <input type="text" id="ct_lng" name="ct_lng" value="<?php echo esc_attr($lng); ?>" placeholder="-6.7716" style="width:100%"/>
+        </span>
+    </p>
+    <p>
+        <label for="ct_weather"><strong>Weather</strong></label><br/>
+        <input type="text" id="ct_weather" name="ct_weather" value="<?php echo esc_attr($weather); ?>" placeholder="e.g. Clear day 10 °C" style="width:100%"/>
+    </p>
+    <p>
+        <label for="ct_altitude"><strong>Altitude</strong></label><br/>
+        <input type="text" id="ct_altitude" name="ct_altitude" value="<?php echo esc_attr($altitude); ?>" placeholder="e.g. 120 m" style="width:100%"/>
+    </p>
+    <p style="font-size:11px;color:#666;margin-bottom:0">
+        Posts with Latitude &amp; Longitude automatically appear as photo bubbles on any <code>[ct_trip_map]</code> for their category.
+    </p>
+    <?php
+}
+
+add_action('save_post_post', function ($post_id) {
+    if (!isset($_POST['ct_location_nonce']) || !wp_verify_nonce($_POST['ct_location_nonce'], 'ct_save_location_meta')) {
+        return;
+    }
+    if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
+        return;
+    }
+    if (!current_user_can('edit_post', $post_id)) {
+        return;
+    }
+
+    $fields = array('ct_country_code', 'ct_location', 'ct_weather', 'ct_altitude');
+    foreach ($fields as $f) {
+        if (isset($_POST[$f])) {
+            $val = sanitize_text_field(wp_unslash($_POST[$f]));
+            if ($f === 'ct_country_code') {
+                $val = strtolower(preg_replace('/[^a-zA-Z]/', '', $val));
+            }
+            update_post_meta($post_id, $f, $val);
+        }
+    }
+
+    foreach (array('ct_lat', 'ct_lng') as $nf) {
+        if (isset($_POST[$nf])) {
+            $raw = trim(sanitize_text_field(wp_unslash($_POST[$nf])));
+            if ($raw === '') {
+                delete_post_meta($post_id, $nf);
+            } elseif (is_numeric($raw)) {
+                update_post_meta($post_id, $nf, floatval($raw));
+            }
+        }
+    }
+});
+
+/**
+ * 4. Enqueue bundled Leaflet + Clicks & Trips map/flag styles.
+ */
+add_action('wp_enqueue_scripts', function () {
+    wp_register_style('ct-leaflet-css', CT_MAP_URL . 'assets/leaflet/leaflet.css', array(), '1.9.4');
+    wp_register_script('ct-leaflet-js', CT_MAP_URL . 'assets/leaflet/leaflet.js', array(), '1.9.4', true);
+    wp_register_style('ct-map-css', CT_MAP_URL . 'assets/ct-map.css', array(), CT_MAP_VERSION);
+    wp_register_script('ct-map-js', CT_MAP_URL . 'assets/ct-map.js', array('ct-leaflet-js'), CT_MAP_VERSION, true);
+
+    if (is_singular()) {
+        wp_enqueue_style('ct-map-css');
+    }
+});
+
+/**
+ * 5. Enhance SVG country flags on single posts & auto-render metadata bar for manual posts.
+ */
+add_filter('the_content', function ($content) {
+    if (!is_singular('post') || !in_the_loop() || !is_main_query()) {
+        return $content;
+    }
+
+    // Replace <span class="ct-flag" data-country="xx">...</span> with crisp SVG flag img (works on Windows Chrome/Edge too)
+    $content = preg_replace_callback(
+        '/<span class="ct-flag" data-country="([a-z]{2})">.*?<\/span>/i',
+        function ($m) {
+            $cc = strtolower($m[1]);
+            $url = esc_url("https://flagcdn.com/{$cc}.svg");
+            return '<img class="ct-flag-svg" src="' . $url . '" alt="' . esc_attr(strtoupper($cc)) . '" width="18" height="13" loading="lazy"/>';
+        },
+        $content
+    );
+
+    // If a manual post has ct_location/ct_country_code meta but no inline ct-post-meta paragraph, prepend it automatically
+    if (strpos($content, 'ct-post-meta') === false) {
+        $post_id = get_the_ID();
+        $cc      = strtolower(preg_replace('/[^a-z]/i', '', (string) get_post_meta($post_id, 'ct_country_code', true)));
+        $loc     = trim((string) get_post_meta($post_id, 'ct_location', true));
+        $weather = trim((string) get_post_meta($post_id, 'ct_weather', true));
+        $alt     = trim((string) get_post_meta($post_id, 'ct_altitude', true));
+
+        $parts = array();
+        if ($loc !== '' || $cc !== '') {
+            $flag_html = strlen($cc) === 2
+                ? '<img class="ct-flag-svg" src="' . esc_url("https://flagcdn.com/{$cc}.svg") . '" alt="' . esc_attr(strtoupper($cc)) . '" width="18" height="13" loading="lazy"/> '
+                : '';
+            $parts[] = $flag_html . esc_html($loc !== '' ? $loc : strtoupper($cc));
+        }
+        if ($weather !== '') $parts[] = esc_html($weather);
+        if ($alt !== '') $parts[] = '⛰ ' . esc_html($alt);
+
+        if (!empty($parts)) {
+            $bar = '<p class="ct-post-meta">' . implode(' &middot; ', $parts) . '</p>';
+            $content = $bar . "\n" . $content;
+        }
+    }
+
+    return $content;
+}, 12);
+
+/**
+ * 6. Shortcode: [ct_trip_map category="2026-faroe-islands" gpx="https://.../track.gpx" height="520" track="..."]
+ */
+add_shortcode('ct_trip_map', function ($atts) {
+    $a = shortcode_atts(array(
+        'category' => '',
+        'gpx'      => '',
+        'track'    => '',
+        'height'   => '520',
+        'tiles'    => 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    ), $atts, 'ct_trip_map');
+
+    wp_enqueue_style('ct-leaflet-css');
+    wp_enqueue_style('ct-map-css');
+    wp_enqueue_script('ct-leaflet-js');
+    wp_enqueue_script('ct-map-js');
+
+    $statuses = current_user_can('edit_posts') ? array('publish', 'draft', 'future', 'private') : array('publish');
+    $query_args = array(
+        'post_type'      => 'post',
+        'post_status'    => $statuses,
+        'posts_per_page' => 250,
+        'orderby'        => 'date',
+        'order'          => 'ASC',
+    );
+    if (!empty($a['category'])) {
+        if (is_numeric($a['category'])) {
+            $query_args['cat'] = intval($a['category']);
+        } else {
+            $query_args['category_name'] = sanitize_text_field($a['category']);
+        }
+    }
+
+    $markers = array();
+    $q = new WP_Query($query_args);
+    while ($q->have_posts()) {
+        $q->the_post();
+        $pid = get_the_ID();
+        $lat = get_post_meta($pid, 'ct_lat', true);
+        $lng = get_post_meta($pid, 'ct_lng', true);
+        if ($lat === '' || $lng === '' || !is_numeric($lat) || !is_numeric($lng)) {
+            continue;
+        }
+        $thumb = get_the_post_thumbnail_url($pid, 'medium');
+        $cc    = strtolower(preg_replace('/[^a-z]/i', '', (string) get_post_meta($pid, 'ct_country_code', true)));
+        $markers[] = array(
+            'id'       => $pid,
+            'title'    => html_entity_decode(get_the_title($pid), ENT_QUOTES, 'UTF-8'),
+            'date'     => get_the_date('M j, Y', $pid),
+            'location' => (string) get_post_meta($pid, 'ct_location', true),
+            'country'  => $cc,
+            'lat'      => floatval($lat),
+            'lng'      => floatval($lng),
+            'thumb'    => $thumb ? $thumb : '',
+            'url'      => get_permalink($pid),
+            'status'   => get_post_status($pid),
+        );
+    }
+    wp_reset_postdata();
+
+    $map_id = 'ct-map-' . wp_rand(1000, 999999);
+    $height = max(260, min(900, intval($a['height'])));
+    $config = array(
+        'gpxUrl'  => esc_url_raw($a['gpx']),
+        'track'   => $a['track'],
+        'tiles'   => esc_url_raw($a['tiles']),
+        'markers' => $markers,
+    );
+
+    return sprintf(
+        '<div class="ct-trip-map-wrap"><div id="%s" class="ct-trip-map" style="height:%dpx" data-ct-map="%s"></div></div>',
+        esc_attr($map_id),
+        $height,
+        esc_attr(wp_json_encode($config))
+    );
+});
+
+/**
+ * 7. Shortcode: [ct_mini_map country="fo" lat="62.01" lng="-6.77"]
+ */
+add_shortcode('ct_mini_map', function ($atts) {
+    $a = shortcode_atts(array(
+        'country' => '',
+        'lat'     => '',
+        'lng'     => '',
+    ), $atts, 'ct_mini_map');
+
+    $cc = strtolower(preg_replace('/[^a-z]/i', '', $a['country']));
+    if ($a['lat'] === '' || $a['lng'] === '') {
+        return '';
+    }
+    $lat = floatval($a['lat']);
+    $lng = floatval($a['lng']);
+    $osm_link = esc_url("https://www.openstreetmap.org/?mlat={$lat}&mlon={$lng}#map=9/{$lat}/{$lng}");
+    $flag_img = strlen($cc) === 2
+        ? '<img class="ct-flag-svg" src="' . esc_url("https://flagcdn.com/{$cc}.svg") . '" alt="' . esc_attr(strtoupper($cc)) . '" width="20" height="14"/>'
+        : '';
+
+    return sprintf(
+        '<div class="ct-mini-map-badge">%s <span>%.4f, %.4f</span> · <a href="%s" target="_blank" rel="noopener">View on Map →</a></div>',
+        $flag_img,
+        $lat,
+        $lng,
+        $osm_link
+    );
+});
+
+/**
+ * 8. Native GitHub Releases Auto-Updater (zero third-party dependencies).
+ * Checks the latest public GitHub Release for clicks-and-trips-map.zip and integrates
+ * directly with WordPress Admin -> Plugins ("Update now" + "Enable auto-updates").
+ */
+function ct_map_fetch_latest_github_release() {
+    $cached = get_transient('ct_map_gh_release');
+    if ($cached !== false) {
+        return $cached ?: null;
+    }
+
+    $resp = wp_remote_get(
+        'https://api.github.com/repos/' . CT_MAP_GITHUB_REPO . '/releases/latest',
+        array(
+            'timeout' => 10,
+            'headers' => array(
+                'Accept'     => 'application/vnd.github+json',
+                'User-Agent' => 'ClicksAndTripsMap/' . CT_MAP_VERSION,
+            ),
+        )
+    );
+
+    if (is_wp_error($resp) || wp_remote_retrieve_response_code($resp) !== 200) {
+        set_transient('ct_map_gh_release', '', 30 * MINUTE_IN_SECONDS);
+        return null;
+    }
+
+    $data = json_decode(wp_remote_retrieve_body($resp));
+    if (empty($data->tag_name)) {
+        set_transient('ct_map_gh_release', '', 30 * MINUTE_IN_SECONDS);
+        return null;
+    }
+
+    $zip_url = '';
+    if (!empty($data->assets) && is_array($data->assets)) {
+        foreach ($data->assets as $asset) {
+            if (!empty($asset->browser_download_url) && substr($asset->name, -4) === '.zip') {
+                $zip_url = $asset->browser_download_url;
+                break;
+            }
+        }
+    }
+
+    if (!$zip_url) {
+        set_transient('ct_map_gh_release', '', 30 * MINUTE_IN_SECONDS);
+        return null;
+    }
+
+    $release = (object) array(
+        'version'      => ltrim($data->tag_name, 'vV'),
+        'package'      => $zip_url,
+        'url'          => !empty($data->html_url) ? $data->html_url : 'https://github.com/' . CT_MAP_GITHUB_REPO,
+        'published_at' => !empty($data->published_at) ? $data->published_at : '',
+        'changelog'    => !empty($data->body) ? nl2br(esc_html($data->body)) : 'See GitHub release for details.',
+    );
+
+    set_transient('ct_map_gh_release', $release, 6 * HOUR_IN_SECONDS);
+    return $release;
+}
+
+add_filter('pre_set_site_transient_update_plugins', function ($transient) {
+    if (empty($transient->checked)) {
+        return $transient;
+    }
+
+    $release = ct_map_fetch_latest_github_release();
+    if (!$release) {
+        return $transient;
+    }
+
+    $basename = plugin_basename(__FILE__);
+    $item = (object) array(
+        'id'          => 'https://github.com/' . CT_MAP_GITHUB_REPO,
+        'slug'        => 'clicks-and-trips-map',
+        'plugin'      => $basename,
+        'new_version' => $release->version,
+        'url'         => $release->url,
+        'package'     => $release->package,
+    );
+
+    if (version_compare($release->version, CT_MAP_VERSION, '>')) {
+        $transient->response[$basename] = $item;
+    } else {
+        $transient->no_update[$basename] = $item;
+    }
+
+    return $transient;
+});
+
+add_filter('plugins_api', function ($result, $action, $args) {
+    if ($action !== 'plugin_information' || empty($args->slug) || $args->slug !== 'clicks-and-trips-map') {
+        return $result;
+    }
+
+    $release = ct_map_fetch_latest_github_release();
+    if (!$release) {
+        return $result;
+    }
+
+    return (object) array(
+        'name'          => 'Clicks & Trips Map & Metadata',
+        'slug'          => 'clicks-and-trips-map',
+        'version'       => $release->version,
+        'author'        => '<a href="https://github.com/AssiduousPanda">Nathaniel Stott</a>',
+        'homepage'      => 'https://github.com/' . CT_MAP_GITHUB_REPO,
+        'download_link' => $release->package,
+        'last_updated'  => $release->published_at,
+        'sections'      => array(
+            'description' => 'Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.',
+            'changelog'   => $release->changelog,
+        ),
+    );
+}, 10, 3);
+
+add_action('upgrader_process_complete', function ($upgrader, $options) {
+    if (!empty($options['action']) && $options['action'] === 'update' && !empty($options['type']) && $options['type'] === 'plugin') {
+        delete_transient('ct_map_gh_release');
+    }
+}, 10, 2);

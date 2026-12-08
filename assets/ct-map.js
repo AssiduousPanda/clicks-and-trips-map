@@ -1,0 +1,121 @@
+(function () {
+  function escHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function parseGpxPoints(xmlText) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xmlText, 'application/xml');
+    const pts = [];
+    const trkpts = doc.querySelectorAll('trkpt, rtept');
+    trkpts.forEach(function (el) {
+      const lat = parseFloat(el.getAttribute('lat'));
+      const lon = parseFloat(el.getAttribute('lon'));
+      if (!isNaN(lat) && !isNaN(lon)) pts.push([lat, lon]);
+    });
+    return pts;
+  }
+
+  function decodeInlineTrack(encoded) {
+    if (!encoded) return [];
+    try {
+      const parsed = JSON.parse(atob(encoded));
+      if (Array.isArray(parsed)) return parsed;
+    } catch (e) {}
+    return [];
+  }
+
+  function initMap(container) {
+    if (typeof L === 'undefined') return;
+    let cfg = {};
+    try {
+      cfg = JSON.parse(container.getAttribute('data-ct-map') || '{}');
+    } catch (e) {
+      return;
+    }
+
+    const map = L.map(container, { scrollWheelZoom: false });
+    const tileUrl = cfg.tiles || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    L.tileLayer(tileUrl, {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const bounds = L.latLngBounds([]);
+    const markers = Array.isArray(cfg.markers) ? cfg.markers : [];
+
+    // 1. Draw photo-bubble markers for each post with coordinates
+    markers.forEach(function (m) {
+      const ll = [m.lat, m.lng];
+      bounds.extend(ll);
+
+      const iconHtml = m.thumb
+        ? '<div class="ct-photo-bubble"><img src="' + escHtml(m.thumb) + '" alt="' + escHtml(m.title) + '"/></div>'
+        : '<div class="ct-photo-bubble-dot"></div>';
+
+      const icon = L.divIcon({
+        className: 'ct-bubble-icon',
+        html: iconHtml,
+        iconSize: m.thumb ? [48, 48] : [16, 16],
+        iconAnchor: m.thumb ? [24, 24] : [8, 8]
+      });
+
+      const draftBadge = m.status && m.status !== 'publish' ? ' <em>(Draft)</em>' : '';
+      const heroHtml = m.thumb ? '<img class="ct-popup-hero" src="' + escHtml(m.thumb) + '" alt=""/>' : '';
+      const subParts = [m.date, m.location].filter(Boolean).map(escHtml).join(' · ');
+      const popupHtml =
+        '<div class="ct-popup-card">' +
+          heroHtml +
+          '<div class="ct-popup-title">' + escHtml(m.title) + draftBadge + '</div>' +
+          (subParts ? '<div class="ct-popup-sub">' + subParts + '</div>' : '') +
+          '<a class="ct-popup-link" href="' + escHtml(m.url) + '">Read Entry &rarr;</a>' +
+        '</div>';
+
+      L.marker(ll, { icon: icon }).addTo(map).bindPopup(popupHtml, { maxWidth: 250 });
+    });
+
+    // 2. Draw route track from GPX URL (preferred) or inline fallback track
+    const drawCoords = function (pts) {
+      if (!pts || pts.length < 2) return;
+      const poly = L.polyline(pts, {
+        color: '#0088cc',
+        weight: 3.5,
+        opacity: 0.85
+      }).addTo(map);
+      bounds.extend(poly.getBounds());
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+    };
+
+    if (cfg.gpxUrl) {
+      fetch(cfg.gpxUrl)
+        .then(function (r) { return r.ok ? r.text() : ''; })
+        .then(function (xml) {
+          const pts = xml ? parseGpxPoints(xml) : [];
+          if (pts.length >= 2) {
+            drawCoords(pts);
+          } else {
+            drawCoords(decodeInlineTrack(cfg.track));
+          }
+        })
+        .catch(function () {
+          drawCoords(decodeInlineTrack(cfg.track));
+        });
+    } else if (cfg.track) {
+      drawCoords(decodeInlineTrack(cfg.track));
+    }
+
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+    } else {
+      map.setView([20, 0], 2);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.ct-trip-map[data-ct-map]').forEach(initMap);
+  });
+})();
