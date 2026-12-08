@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.2
+ * Version: 1.0.3
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.2');
+define('CT_MAP_VERSION', '1.0.3');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -329,10 +329,14 @@ add_shortcode('ct_mini_map', function ($atts) {
  * Checks the latest public GitHub Release for clicks-and-trips-map.zip and integrates
  * directly with WordPress Admin -> Plugins ("Update now" + "Enable auto-updates").
  */
-function ct_map_fetch_latest_github_release() {
-    $cached = get_transient('ct_map_gh_release');
-    if ($cached !== false) {
-        return $cached ?: null;
+function ct_map_fetch_latest_github_release($force_refresh = false) {
+    if ($force_refresh || !empty($_GET['force-check'])) {
+        delete_transient('ct_map_gh_release');
+    } else {
+        $cached = get_transient('ct_map_gh_release');
+        if ($cached !== false) {
+            return $cached ?: null;
+        }
     }
 
     $resp = wp_remote_get(
@@ -437,6 +441,10 @@ add_filter('plugins_api', function ($result, $action, $args) {
         ),
     );
 }, 10, 3);
+
+add_action('delete_site_transient_update_plugins', function () {
+    delete_transient('ct_map_gh_release');
+});
 
 add_action('upgrader_process_complete', function ($upgrader, $options) {
     if (!empty($options['action']) && $options['action'] === 'update' && !empty($options['type']) && $options['type'] === 'plugin') {
