@@ -39,18 +39,43 @@
     }
 
     const map = L.map(container, { scrollWheelZoom: false });
-    const tileUrl = cfg.tiles || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-    const tileLayer = L.tileLayer(tileUrl, {
-      maxZoom: 18,
-      attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
+    const styleName = (cfg.style || 'satellite').toLowerCase();
 
-    let switchedFallback = false;
-    tileLayer.on('tileerror', function () {
-      if (switchedFallback) return;
-      switchedFallback = true;
-      tileLayer.setUrl('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png');
-    });
+    if (cfg.tiles) {
+      L.tileLayer(cfg.tiles, {
+        maxZoom: 18,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+    } else if (styleName === 'topo') {
+      L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        maxZoom: 17,
+        attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | Style: &copy; OpenTopoMap'
+      }).addTo(map);
+    } else if (styleName === 'terrain') {
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 13,
+        attribution: 'Tiles &copy; Esri'
+      }).addTo(map);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 13,
+        pane: 'overlayPane'
+      }).addTo(map);
+    } else if (styleName === 'osm') {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+    } else {
+      // 'satellite' (FindPenguins book style): Esri World Imagery + place/country labels
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'
+      }).addTo(map);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 18,
+        pane: 'overlayPane'
+      }).addTo(map);
+    }
 
     const bounds = L.latLngBounds([]);
     const markers = Array.isArray(cfg.markers) ? cfg.markers : [];
@@ -87,12 +112,16 @@
     });
 
     // 2. Draw route track from GPX URL (preferred) or inline fallback track
+    const routeColor = cfg.color || (styleName === 'satellite' ? '#ffffff' : '#0088cc');
     const drawCoords = function (pts) {
       if (!pts || pts.length < 2) return;
+      if (styleName === 'satellite' && !cfg.color) {
+        L.polyline(pts, { color: '#0f172a', weight: 5.5, opacity: 0.45 }).addTo(map);
+      }
       const poly = L.polyline(pts, {
-        color: '#0088cc',
+        color: routeColor,
         weight: 3.5,
-        opacity: 0.85
+        opacity: 0.92
       }).addTo(map);
       bounds.extend(poly.getBounds());
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });

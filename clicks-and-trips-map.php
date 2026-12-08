@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.4
+ * Version: 1.0.5
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.4');
+define('CT_MAP_VERSION', '1.0.5');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -223,9 +223,18 @@ add_shortcode('ct_trip_map', function ($atts) {
         'category' => '',
         'gpx'      => '',
         'track'    => '',
-        'height'   => '520',
-        'tiles'    => 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        'style'    => get_option('ct_map_default_style', 'satellite'),
+        'width'    => get_option('ct_map_default_width', '100%'),
+        'height'   => strval(get_option('ct_map_default_height', 520)),
+        'color'    => get_option('ct_map_default_color', ''),
+        'tiles'    => '',
     ), $atts, 'ct_trip_map');
+
+    $allowed_styles = array('satellite', 'topo', 'terrain', 'osm');
+    $map_style = strtolower(trim((string) $a['style']));
+    if (!in_array($map_style, $allowed_styles, true)) {
+        $map_style = 'satellite';
+    }
 
     wp_enqueue_style('ct-leaflet-css');
     wp_enqueue_style('ct-map-css');
@@ -278,8 +287,14 @@ add_shortcode('ct_trip_map', function ($atts) {
     wp_reset_postdata();
 
     $map_id = 'ct-map-' . wp_rand(1000, 999999);
-    $height = max(260, min(900, intval($a['height'])));
+    $height = max(200, min(1400, intval($a['height'])));
+    $width_css = ct_map_sanitize_width($a['width']);
+    $wrap_style = $width_css !== '100%'
+        ? sprintf('width:%s;max-width:100%%;margin-left:auto;margin-right:auto;', esc_attr($width_css))
+        : '';
     $config = array(
+        'style'   => $map_style,
+        'color'   => sanitize_hex_color($a['color']) ?: '',
         'gpxUrl'  => esc_url_raw($a['gpx']),
         'track'   => $a['track'],
         'tiles'   => esc_url_raw($a['tiles']),
@@ -287,7 +302,8 @@ add_shortcode('ct_trip_map', function ($atts) {
     );
 
     return sprintf(
-        '<div class="ct-trip-map-wrap"><div id="%s" class="ct-trip-map" style="height:%dpx" data-ct-map="%s"></div></div>',
+        '<div class="ct-trip-map-wrap"%s><div id="%s" class="ct-trip-map" style="height:%dpx" data-ct-map="%s"></div></div>',
+        $wrap_style ? ' style="' . $wrap_style . '"' : '',
         esc_attr($map_id),
         $height,
         esc_attr(wp_json_encode($config))
@@ -451,3 +467,120 @@ add_action('upgrader_process_complete', function ($upgrader, $options) {
         delete_transient('ct_map_gh_release');
     }
 }, 10, 2);
+
+/**
+ * 9. WordPress Admin -> Settings -> Clicks & Trips Map (Global Map Defaults).
+ */
+add_action('admin_menu', function () {
+    add_options_page(
+        'Clicks & Trips Map Settings',
+        'Clicks & Trips Map',
+        'manage_options',
+        'ct-map-settings',
+        'ct_map_render_settings_page'
+    );
+});
+
+function ct_map_sanitize_width($val) {
+    $s = trim((string) $val);
+    if (preg_match('/^(\d{1,3})%$/', $s, $m)) {
+        $pct = max(20, min(100, intval($m[1])));
+        return $pct . '%';
+    }
+    if (preg_match('/^(\d{2,4})(?:px)?$/i', $s, $m)) {
+        $px = max(200, min(2400, intval($m[1])));
+        return $px . 'px';
+    }
+    return '100%';
+}
+
+add_action('admin_init', function () {
+    register_setting('ct_map_settings_group', 'ct_map_default_style', array(
+        'type'              => 'string',
+        'sanitize_callback' => function ($val) {
+            $val = strtolower(trim((string) $val));
+            return in_array($val, array('satellite', 'topo', 'terrain', 'osm'), true) ? $val : 'satellite';
+        },
+        'default'           => 'satellite',
+    ));
+    register_setting('ct_map_settings_group', 'ct_map_default_width', array(
+        'type'              => 'string',
+        'sanitize_callback' => 'ct_map_sanitize_width',
+        'default'           => '100%',
+    ));
+    register_setting('ct_map_settings_group', 'ct_map_default_height', array(
+        'type'              => 'integer',
+        'sanitize_callback' => function ($val) {
+            return max(200, min(1400, intval($val ?: 520)));
+        },
+        'default'           => 520,
+    ));
+    register_setting('ct_map_settings_group', 'ct_map_default_color', array(
+        'type'              => 'string',
+        'sanitize_callback' => function ($val) {
+            $c = sanitize_hex_color(trim((string) $val));
+            return $c ? $c : '';
+        },
+        'default'           => '',
+    ));
+});
+
+add_filter('plugin_action_links_' . plugin_basename(__FILE__), function ($links) {
+    $url = admin_url('options-general.php?page=ct-map-settings');
+    array_unshift($links, '<a href="' . esc_url($url) . '">Settings</a>');
+    return $links;
+});
+
+function ct_map_render_settings_page() {
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $style  = get_option('ct_map_default_style', 'satellite');
+    $width  = ct_map_sanitize_width(get_option('ct_map_default_width', '100%'));
+    $height = intval(get_option('ct_map_default_height', 520));
+    $color  = (string) get_option('ct_map_default_color', '');
+    ?>
+    <div class="wrap">
+        <h1>Clicks &amp; Trips Map Settings</h1>
+        <p>Configure site-wide defaults for <code>[ct_trip_map]</code>. Any shortcode can still override these with <code>style="..."</code>, <code>height="..."</code>, or <code>color="..."</code>.</p>
+        <form method="post" action="options.php">
+            <?php settings_fields('ct_map_settings_group'); ?>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><label for="ct_map_default_style">Default Map Style</label></th>
+                    <td>
+                        <select id="ct_map_default_style" name="ct_map_default_style">
+                            <option value="satellite" <?php selected($style, 'satellite'); ?>>Satellite + Labels (FindPenguins Book Style)</option>
+                            <option value="topo" <?php selected($style, 'topo'); ?>>Topo / Hiking Trails (OpenTopoMap)</option>
+                            <option value="terrain" <?php selected($style, 'terrain'); ?>>Natural Terrain + Labels (Esri Shaded Relief)</option>
+                            <option value="osm" <?php selected($style, 'osm'); ?>>Street Map (OpenStreetMap)</option>
+                        </select>
+                        <p class="description">Override per map with e.g. <code>[ct_trip_map category="2025-galicia" style="topo"]</code>.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="ct_map_default_width">Default Map Width</label></th>
+                    <td>
+                        <input type="text" id="ct_map_default_width" name="ct_map_default_width" value="<?php echo esc_attr($width); ?>" placeholder="100%" class="small-text"/>
+                        <p class="description">Percentage (e.g. <code>100%</code>, <code>80%</code>) or pixels (e.g. <code>650px</code>).</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="ct_map_default_height">Default Map Height (px)</label></th>
+                    <td>
+                        <input type="number" id="ct_map_default_height" name="ct_map_default_height" value="<?php echo esc_attr($height); ?>" min="200" max="1400" class="small-text"/> px
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="ct_map_default_color">Default Route Line Color</label></th>
+                    <td>
+                        <input type="text" id="ct_map_default_color" name="ct_map_default_color" value="<?php echo esc_attr($color); ?>" placeholder="Auto (white on satellite, blue on others)" class="regular-text"/>
+                        <p class="description">Optional hex color (e.g. <code>#ffffff</code> or <code>#0088cc</code>). Leave blank for automatic contrast.</p>
+                    </td>
+                </tr>
+            </table>
+            <?php submit_button(); ?>
+        </form>
+    </div>
+    <?php
+}
