@@ -53,15 +53,16 @@
       const ll = [m.lat, m.lng];
       bounds.extend(ll);
 
-      const iconHtml = m.thumb
-        ? '<div class="ct-photo-bubble"><img src="' + escHtml(m.thumb) + '" alt="' + escHtml(m.title) + '"/></div>'
+      const bubbleImg = m.bubbleThumb || m.thumb;
+      const iconHtml = bubbleImg
+        ? '<div class="ct-photo-bubble"><img src="' + escHtml(bubbleImg) + '" alt="' + escHtml(m.title) + '"/></div>'
         : '<div class="ct-photo-bubble-dot"></div>';
 
       const icon = L.divIcon({
         className: 'ct-bubble-icon',
         html: iconHtml,
-        iconSize: m.thumb ? [48, 48] : [16, 16],
-        iconAnchor: m.thumb ? [24, 24] : [8, 8]
+        iconSize: bubbleImg ? [48, 48] : [16, 16],
+        iconAnchor: bubbleImg ? [24, 24] : [8, 8]
       });
 
       const draftBadge = m.status && m.status !== 'publish' ? ' <em>(Draft)</em>' : '';
@@ -109,9 +110,22 @@
     }
 
     if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+      const ne = bounds.getNorthEast();
+      const sw = bounds.getSouthWest();
+      if (ne.equals(sw)) {
+        map.setView(bounds.getCenter(), 10);
+      } else {
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
+      }
     } else {
       map.setView([20, 0], 2);
+    }
+
+    // Recalculate tile layout after WordPress theme/block layout settles
+    setTimeout(function () { map.invalidateSize(); }, 150);
+    setTimeout(function () { map.invalidateSize(); }, 600);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function () { map.invalidateSize(); }).observe(container);
     }
   }
 

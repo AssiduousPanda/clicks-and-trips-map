@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.1
+ * Version: 1.0.2
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.1');
+define('CT_MAP_VERSION', '1.0.2');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -258,19 +258,21 @@ add_shortcode('ct_trip_map', function ($atts) {
         if ($lat === '' || $lng === '' || !is_numeric($lat) || !is_numeric($lng)) {
             continue;
         }
-        $thumb = get_the_post_thumbnail_url($pid, 'medium');
-        $cc    = strtolower(preg_replace('/[^a-z]/i', '', (string) get_post_meta($pid, 'ct_country_code', true)));
+        $thumb        = get_the_post_thumbnail_url($pid, 'medium');
+        $bubble_thumb = get_the_post_thumbnail_url($pid, 'thumbnail');
+        $cc           = strtolower(preg_replace('/[^a-z]/i', '', (string) get_post_meta($pid, 'ct_country_code', true)));
         $markers[] = array(
-            'id'       => $pid,
-            'title'    => html_entity_decode(get_the_title($pid), ENT_QUOTES, 'UTF-8'),
-            'date'     => get_the_date('M j, Y', $pid),
-            'location' => (string) get_post_meta($pid, 'ct_location', true),
-            'country'  => $cc,
-            'lat'      => floatval($lat),
-            'lng'      => floatval($lng),
-            'thumb'    => $thumb ? $thumb : '',
-            'url'      => get_permalink($pid),
-            'status'   => get_post_status($pid),
+            'id'          => $pid,
+            'title'       => html_entity_decode(get_the_title($pid), ENT_QUOTES, 'UTF-8'),
+            'date'        => get_the_date('M j, Y', $pid),
+            'location'    => (string) get_post_meta($pid, 'ct_location', true),
+            'country'     => $cc,
+            'lat'         => floatval($lat),
+            'lng'         => floatval($lng),
+            'thumb'       => $thumb ? $thumb : '',
+            'bubbleThumb' => $bubble_thumb ? $bubble_thumb : ($thumb ? $thumb : ''),
+            'url'         => get_permalink($pid),
+            'status'      => get_post_status($pid),
         );
     }
     wp_reset_postdata();
