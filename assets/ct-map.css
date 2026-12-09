@@ -1,3 +1,92 @@
+.ct-post-banner {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 20px;
+  margin: 14px 0 22px 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.ct-meta-cols {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 28px;
+  flex: 1;
+}
+
+.ct-meta-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ct-meta-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2b7bb9;
+  line-height: 1.2;
+}
+
+.ct-meta-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  font-weight: 500;
+  color: #0f172a;
+  line-height: 1.3;
+}
+
+.ct-meta-map-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-decoration: none !important;
+  color: #475569 !important;
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.ct-meta-map-link:hover {
+  background: #f1f5f9;
+  transform: translateY(-1px);
+}
+
+.ct-meta-silhouette-svg {
+  display: block;
+}
+
+.ct-meta-coords {
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+  letter-spacing: 0.01em;
+}
+
+@media (max-width: 600px) {
+  .ct-post-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 16px;
+  }
+  .ct-meta-cols {
+    gap: 18px;
+  }
+  .ct-meta-map-link {
+    align-self: flex-end;
+  }
+}
+
 .ct-post-meta {
   display: inline-flex;
   align-items: center;

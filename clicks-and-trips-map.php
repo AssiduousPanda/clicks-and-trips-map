@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.5
+ * Version: 1.0.6
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.5');
+define('CT_MAP_VERSION', '1.0.6');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -170,14 +170,171 @@ add_action('wp_enqueue_scripts', function () {
 });
 
 /**
- * 5. Enhance SVG country flags on single posts & auto-render metadata bar for manual posts.
+ * 5. Country silhouette lookup + imperial/metric formatting + 100%-width post metadata banner.
  */
+function ct_map_get_countries_data() {
+    static $data = null;
+    if ($data !== null) {
+        return $data;
+    }
+    $path = plugin_dir_path(__FILE__) . 'assets/countries.min.json';
+    if (!file_exists($path)) {
+        $data = array();
+        return $data;
+    }
+    $raw = file_get_contents($path);
+    $decoded = $raw ? json_decode($raw, true) : null;
+    $data = is_array($decoded) ? $decoded : array();
+    return $data;
+}
+
+function ct_map_format_weather($raw_weather) {
+    $raw = trim((string) $raw_weather);
+    if ($raw === '') {
+        return array('label' => '', 'value' => '');
+    }
+    if (preg_match('/^(.*?)\s*(-?\d+(?:\.\d+)?)\s*(?:°|deg)?\s*([CF])\b/i', $raw, $m)) {
+        $label = trim($m[1]);
+        $num   = floatval($m[2]);
+        $unit  = strtoupper($m[3]);
+        if ($unit === 'C') {
+            $f = round($num * 9.0 / 5.0 + 32.0);
+            $c = round($num);
+            $val = sprintf('%s °F (%s °C)', $f, $c);
+        } else {
+            $f = round($num);
+            $c = round(($num - 32.0) * 5.0 / 9.0);
+            $val = sprintf('%s °F (%s °C)', $f, $c);
+        }
+        return array('label' => $label !== '' ? $label : 'Weather', 'value' => $val);
+    }
+    return array('label' => 'Weather', 'value' => $raw);
+}
+
+function ct_map_format_altitude($raw_alt) {
+    $raw = trim((string) $raw_alt);
+    if ($raw === '') {
+        return '';
+    }
+    if (preg_match('/(-?\d+(?:[.,]\d+)?)\s*(m|ft|feet)\b/i', $raw, $m)) {
+        $num  = floatval(str_replace(',', '', $m[1]));
+        $unit = strtolower($m[2]);
+        if ($unit === 'm') {
+            $ft = round($num * 3.28084);
+            $m_val = round($num);
+            return sprintf('%s ft (%s m)', number_format($ft), number_format($m_val));
+        }
+        $ft = round($num);
+        $m_val = round($num / 3.28084);
+        return sprintf('%s ft (%s m)', number_format($ft), number_format($m_val));
+    }
+    return $raw;
+}
+
+function ct_map_render_country_silhouette_svg($cc, $lat = null, $lng = null) {
+    $countries = ct_map_get_countries_data();
+    $iso = strtoupper(preg_replace('/[^a-zA-Z]/', '', (string) $cc));
+    $entry = ($iso !== '' && isset($countries[$iso])) ? $countries[$iso] : null;
+    if (!$entry || empty($entry['d']) || empty($entry['b']) || count($entry['b']) < 4) {
+        return '';
+    }
+
+    $pin_svg = '';
+    if ($lat !== null && $lng !== null && is_numeric($lat) && is_numeric($lng)) {
+        $b = $entry['b']; // [minLon, minLat, maxLon, maxLat]
+        $span_x = max(0.01, floatval($b[2]) - floatval($b[0]));
+        $span_y = max(0.01, floatval($b[3]) - floatval($b[1]));
+        $px = max(4.0, min(96.0, ((floatval($lng) - floatval($b[0])) / $span_x) * 100.0));
+        $py = max(4.0, min(96.0, ((floatval($b[3]) - floatval($lat)) / $span_y) * 100.0));
+        $pin_svg = sprintf(
+            '<circle cx="%.1f" cy="%.1f" r="5.5" fill="#0088cc" stroke="#ffffff" stroke-width="2"/>',
+            $px,
+            $py
+        );
+    }
+
+    return sprintf(
+        '<svg class="ct-meta-silhouette-svg" viewBox="-6 -6 112 112" width="76" height="58" aria-hidden="true">'
+        . '<path d="%s" fill="#e2ecf5" stroke="#8aa8c4" stroke-width="2.2" stroke-linejoin="round"/>'
+        . '%s</svg>',
+        esc_attr($entry['d']),
+        $pin_svg
+    );
+}
+
+function ct_map_build_post_metadata_banner($post_id) {
+    $cc      = strtolower(preg_replace('/[^a-z]/i', '', (string) get_post_meta($post_id, 'ct_country_code', true)));
+    $loc     = trim((string) get_post_meta($post_id, 'ct_location', true));
+    $weather = trim((string) get_post_meta($post_id, 'ct_weather', true));
+    $alt     = trim((string) get_post_meta($post_id, 'ct_altitude', true));
+    $lat     = get_post_meta($post_id, 'ct_lat', true);
+    $lng     = get_post_meta($post_id, 'ct_lng', true);
+
+    $countries = ct_map_get_countries_data();
+    $iso_up    = strtoupper($cc);
+    $country_name = ($iso_up !== '' && isset($countries[$iso_up]['n'])) ? $countries[$iso_up]['n'] : $loc;
+
+    $cols = array();
+
+    if (strlen($cc) === 2 || $country_name !== '') {
+        $flag_html = strlen($cc) === 2
+            ? '<img class="ct-flag-svg" src="' . esc_url("https://flagcdn.com/{$cc}.svg") . '" alt="' . esc_attr($iso_up) . '" width="20" height="14" loading="lazy"/>'
+            : '';
+        $display_country = $country_name !== '' ? $country_name : $iso_up;
+        $cols[] = '<div class="ct-meta-col">'
+            . '<div class="ct-meta-lbl">Location</div>'
+            . '<div class="ct-meta-val">' . $flag_html . '<span>' . esc_html($display_country) . '</span></div>'
+            . '</div>';
+    }
+
+    $w_fmt = ct_map_format_weather($weather);
+    if ($w_fmt['value'] !== '') {
+        $cols[] = '<div class="ct-meta-col">'
+            . '<div class="ct-meta-lbl">' . esc_html($w_fmt['label']) . '</div>'
+            . '<div class="ct-meta-val">' . esc_html($w_fmt['value']) . '</div>'
+            . '</div>';
+    }
+
+    $alt_fmt = ct_map_format_altitude($alt);
+    if ($alt_fmt !== '') {
+        $cols[] = '<div class="ct-meta-col">'
+            . '<div class="ct-meta-lbl">Altitude</div>'
+            . '<div class="ct-meta-val">' . esc_html($alt_fmt) . '</div>'
+            . '</div>';
+    }
+
+    $has_coords = ($lat !== '' && $lng !== '' && is_numeric($lat) && is_numeric($lng));
+    $right_html = '';
+    if ($has_coords) {
+        $lat_f = floatval($lat);
+        $lng_f = floatval($lng);
+        $osm_url = esc_url(sprintf('https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=10/%.5f/%.5f', $lat_f, $lng_f, $lat_f, $lng_f));
+        $sil_svg = ct_map_render_country_silhouette_svg($cc, $lat_f, $lng_f);
+        $right_html = sprintf(
+            '<a class="ct-meta-map-link" href="%s" target="_blank" rel="noopener" title="Open coordinates on map">%s<span class="ct-meta-coords">%.4f, %.4f</span></a>',
+            $osm_url,
+            $sil_svg,
+            $lat_f,
+            $lng_f
+        );
+    }
+
+    if (empty($cols) && $right_html === '') {
+        return '';
+    }
+
+    return '<div class="ct-post-banner">'
+        . '<div class="ct-meta-cols">' . implode('', $cols) . '</div>'
+        . $right_html
+        . '</div>';
+}
+
 add_filter('the_content', function ($content) {
     if (!is_singular('post') || !in_the_loop() || !is_main_query()) {
         return $content;
     }
 
-    // Replace <span class="ct-flag" data-country="xx">...</span> with crisp SVG flag img (works on Windows Chrome/Edge too)
+    // Replace <span class="ct-flag" data-country="xx">...</span> with crisp SVG flag img
     $content = preg_replace_callback(
         '/<span class="ct-flag" data-country="([a-z]{2})">.*?<\/span>/i',
         function ($m) {
@@ -188,28 +345,12 @@ add_filter('the_content', function ($content) {
         $content
     );
 
-    // If a manual post has ct_location/ct_country_code meta but no inline ct-post-meta paragraph, prepend it automatically
-    if (strpos($content, 'ct-post-meta') === false) {
-        $post_id = get_the_ID();
-        $cc      = strtolower(preg_replace('/[^a-z]/i', '', (string) get_post_meta($post_id, 'ct_country_code', true)));
-        $loc     = trim((string) get_post_meta($post_id, 'ct_location', true));
-        $weather = trim((string) get_post_meta($post_id, 'ct_weather', true));
-        $alt     = trim((string) get_post_meta($post_id, 'ct_altitude', true));
-
-        $parts = array();
-        if ($loc !== '' || $cc !== '') {
-            $flag_html = strlen($cc) === 2
-                ? '<img class="ct-flag-svg" src="' . esc_url("https://flagcdn.com/{$cc}.svg") . '" alt="' . esc_attr(strtoupper($cc)) . '" width="18" height="13" loading="lazy"/> '
-                : '';
-            $parts[] = $flag_html . esc_html($loc !== '' ? $loc : strtoupper($cc));
-        }
-        if ($weather !== '') $parts[] = esc_html($weather);
-        if ($alt !== '') $parts[] = '⛰ ' . esc_html($alt);
-
-        if (!empty($parts)) {
-            $bar = '<p class="ct-post-meta">' . implode(' &middot; ', $parts) . '</p>';
-            $content = $bar . "\n" . $content;
-        }
+    $banner = ct_map_build_post_metadata_banner(get_the_ID());
+    if ($banner !== '') {
+        // Remove legacy inline ct-post-meta paragraph / [ct_mini_map] shortcode so only the unified 100% banner renders
+        $content = preg_replace('/<p\b[^>]*class=["\'][^"\']*ct-post-meta[^"\']*["\'][^>]*>.*?<\/p>\s*/is', '', $content);
+        $content = preg_replace('/\[ct_mini_map[^\]]*\]\s*/i', '', $content);
+        $content = $banner . "\n" . $content;
     }
 
     return $content;
@@ -220,14 +361,15 @@ add_filter('the_content', function ($content) {
  */
 add_shortcode('ct_trip_map', function ($atts) {
     $a = shortcode_atts(array(
-        'category' => '',
-        'gpx'      => '',
-        'track'    => '',
-        'style'    => get_option('ct_map_default_style', 'satellite'),
-        'width'    => get_option('ct_map_default_width', '100%'),
-        'height'   => strval(get_option('ct_map_default_height', 520)),
-        'color'    => get_option('ct_map_default_color', ''),
-        'tiles'    => '',
+        'category'   => '',
+        'gpx'        => '',
+        'track'      => '',
+        'style'      => get_option('ct_map_default_style', 'satellite'),
+        'width'      => get_option('ct_map_default_width', '100%'),
+        'height'     => strval(get_option('ct_map_default_height', 520)),
+        'color'      => get_option('ct_map_default_color', ''),
+        'scrollzoom' => get_option('ct_map_default_scrollzoom', '1'),
+        'tiles'      => '',
     ), $atts, 'ct_trip_map');
 
     $allowed_styles = array('satellite', 'topo', 'terrain', 'osm');
@@ -292,13 +434,15 @@ add_shortcode('ct_trip_map', function ($atts) {
     $wrap_style = $width_css !== '100%'
         ? sprintf('width:%s;max-width:100%%;margin-left:auto;margin-right:auto;', esc_attr($width_css))
         : '';
+    $scroll_zoom = !in_array(strtolower(trim((string) $a['scrollzoom'])), array('0', 'false', 'no', 'off'), true);
     $config = array(
-        'style'   => $map_style,
-        'color'   => sanitize_hex_color($a['color']) ?: '',
-        'gpxUrl'  => esc_url_raw($a['gpx']),
-        'track'   => $a['track'],
-        'tiles'   => esc_url_raw($a['tiles']),
-        'markers' => $markers,
+        'style'      => $map_style,
+        'color'      => sanitize_hex_color($a['color']) ?: '',
+        'scrollZoom' => $scroll_zoom,
+        'gpxUrl'     => esc_url_raw($a['gpx']),
+        'track'      => $a['track'],
+        'tiles'      => esc_url_raw($a['tiles']),
+        'markers'    => $markers,
     );
 
     return sprintf(
@@ -326,17 +470,19 @@ add_shortcode('ct_mini_map', function ($atts) {
     }
     $lat = floatval($a['lat']);
     $lng = floatval($a['lng']);
-    $osm_link = esc_url("https://www.openstreetmap.org/?mlat={$lat}&mlon={$lng}#map=9/{$lat}/{$lng}");
+    $osm_link = esc_url("https://www.openstreetmap.org/?mlat={$lat}&mlon={$lng}#map=10/{$lat}/{$lng}");
+    $sil_svg  = ct_map_render_country_silhouette_svg($cc, $lat, $lng);
     $flag_img = strlen($cc) === 2
         ? '<img class="ct-flag-svg" src="' . esc_url("https://flagcdn.com/{$cc}.svg") . '" alt="' . esc_attr(strtoupper($cc)) . '" width="20" height="14"/>'
         : '';
 
     return sprintf(
-        '<div class="ct-mini-map-badge">%s <span>%.4f, %.4f</span> · <a href="%s" target="_blank" rel="noopener">View on Map →</a></div>',
-        $flag_img,
+        '<a class="ct-mini-map-badge ct-meta-map-link" href="%s" target="_blank" rel="noopener" title="Open on Map">%s%s <span class="ct-meta-coords">%.4f, %.4f</span></a>',
+        $osm_link,
+        $sil_svg !== '' ? $sil_svg : $flag_img,
+        '',
         $lat,
-        $lng,
-        $osm_link
+        $lng
     );
 });
 
@@ -523,6 +669,13 @@ add_action('admin_init', function () {
         },
         'default'           => '',
     ));
+    register_setting('ct_map_settings_group', 'ct_map_default_scrollzoom', array(
+        'type'              => 'string',
+        'sanitize_callback' => function ($val) {
+            return !empty($val) ? '1' : '0';
+        },
+        'default'           => '1',
+    ));
 });
 
 add_filter('plugin_action_links_' . plugin_basename(__FILE__), function ($links) {
@@ -535,10 +688,11 @@ function ct_map_render_settings_page() {
     if (!current_user_can('manage_options')) {
         return;
     }
-    $style  = get_option('ct_map_default_style', 'satellite');
-    $width  = ct_map_sanitize_width(get_option('ct_map_default_width', '100%'));
-    $height = intval(get_option('ct_map_default_height', 520));
-    $color  = (string) get_option('ct_map_default_color', '');
+    $style      = get_option('ct_map_default_style', 'satellite');
+    $width      = ct_map_sanitize_width(get_option('ct_map_default_width', '100%'));
+    $height     = intval(get_option('ct_map_default_height', 520));
+    $color      = (string) get_option('ct_map_default_color', '');
+    $scrollzoom = get_option('ct_map_default_scrollzoom', '1') !== '0';
     ?>
     <div class="wrap">
         <h1>Clicks &amp; Trips Map Settings</h1>
@@ -576,6 +730,13 @@ function ct_map_render_settings_page() {
                     <td>
                         <input type="text" id="ct_map_default_color" name="ct_map_default_color" value="<?php echo esc_attr($color); ?>" placeholder="Auto (white on satellite, blue on others)" class="regular-text"/>
                         <p class="description">Optional hex color (e.g. <code>#ffffff</code> or <code>#0088cc</code>). Leave blank for automatic contrast.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="ct_map_default_scrollzoom">Scroll &amp; Pinch Zoom</label></th>
+                    <td>
+                        <label><input type="checkbox" id="ct_map_default_scrollzoom" name="ct_map_default_scrollzoom" value="1" <?php checked($scrollzoom); ?>/> Allow mouse scroll-wheel &amp; touch pinch zoom by default</label>
+                        <p class="description">Override per map with <code>scrollzoom="false"</code> or <code>scrollzoom="true"</code>.</p>
                     </td>
                 </tr>
             </table>

@@ -38,7 +38,11 @@
       return;
     }
 
-    const map = L.map(container, { scrollWheelZoom: false });
+    const map = L.map(container, {
+      scrollWheelZoom: cfg.scrollZoom !== false,
+      touchZoom: true,
+      bounceAtZoomLimits: false
+    });
     const styleName = (cfg.style || 'satellite').toLowerCase();
 
     if (cfg.tiles) {
