@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.6
+ * Version: 1.0.7
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.6');
+define('CT_MAP_VERSION', '1.0.7');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -350,11 +350,12 @@ add_filter('the_content', function ($content) {
         // Remove legacy inline ct-post-meta paragraph / [ct_mini_map] shortcode so only the unified 100% banner renders
         $content = preg_replace('/<p\b[^>]*class=["\'][^"\']*ct-post-meta[^"\']*["\'][^>]*>.*?<\/p>\s*/is', '', $content);
         $content = preg_replace('/\[ct_mini_map[^\]]*\]\s*/i', '', $content);
+        $content = preg_replace('/<a\b[^>]*class=["\'][^"\']*ct-mini-map-badge[^"\']*["\'][^>]*>.*?<\/a>\s*/is', '', $content);
         $content = $banner . "\n" . $content;
     }
 
     return $content;
-}, 12);
+}, 9);
 
 /**
  * 6. Shortcode: [ct_trip_map category="2026-faroe-islands" gpx="https://.../track.gpx" height="520" track="..."]
