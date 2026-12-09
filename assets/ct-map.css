@@ -63,7 +63,14 @@
 }
 
 .ct-meta-silhouette-svg {
-  display: block;
+  display: block !important;
+  width: 76px !important;
+  height: 58px !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
 
 .ct-meta-coords {

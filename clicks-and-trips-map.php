@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.7
+ * Version: 1.0.8
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.7');
+define('CT_MAP_VERSION', '1.0.8');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -253,12 +253,18 @@ function ct_map_render_country_silhouette_svg($cc, $lat = null, $lng = null) {
         );
     }
 
-    return sprintf(
-        '<svg class="ct-meta-silhouette-svg" viewBox="-6 -6 112 112" width="76" height="58" aria-hidden="true">'
+    $svg = sprintf(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 112 112" width="76" height="58">'
         . '<path d="%s" fill="#e2ecf5" stroke="#8aa8c4" stroke-width="2.2" stroke-linejoin="round"/>'
         . '%s</svg>',
         esc_attr($entry['d']),
         $pin_svg
+    );
+
+    return sprintf(
+        '<img class="ct-meta-silhouette-svg" src="data:image/svg+xml;base64,%s" alt="%s" width="76" height="58"/>',
+        base64_encode($svg),
+        esc_attr(!empty($entry['n']) ? $entry['n'] : $iso)
     );
 }
 
@@ -355,7 +361,7 @@ add_filter('the_content', function ($content) {
     }
 
     return $content;
-}, 9);
+}, 99);
 
 /**
  * 6. Shortcode: [ct_trip_map category="2026-faroe-islands" gpx="https://.../track.gpx" height="520" track="..."]
