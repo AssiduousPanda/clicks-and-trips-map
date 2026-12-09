@@ -3,7 +3,7 @@
  * Plugin Name: Clicks & Trips Map & Metadata
  * Plugin URI: https://github.com/AssiduousPanda/clicks-and-trips-map
  * Description: Lightweight, zero-database interactive GPX & photo-bubble trip maps ([ct_trip_map]), post location/flag meta box, and SVG country flag metadata line for Travel Book Studio.
- * Version: 1.0.8
+ * Version: 1.0.9
  * Author: Nathaniel Stott
  * License: MIT
  * Update URI: https://github.com/AssiduousPanda/clicks-and-trips-map
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('CT_MAP_VERSION', '1.0.8');
+define('CT_MAP_VERSION', '1.0.9');
 define('CT_MAP_URL', plugin_dir_url(__FILE__));
 define('CT_MAP_GITHUB_REPO', 'AssiduousPanda/clicks-and-trips-map');
 
@@ -183,6 +183,9 @@ function ct_map_get_countries_data() {
         return $data;
     }
     $raw = file_get_contents($path);
+    if ($raw && strncmp($raw, "\xEF\xBB\xBF", 3) === 0) {
+        $raw = substr($raw, 3);
+    }
     $decoded = $raw ? json_decode($raw, true) : null;
     $data = is_array($decoded) ? $decoded : array();
     return $data;
